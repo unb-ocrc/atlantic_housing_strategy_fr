@@ -17,6 +17,20 @@ df["Calendrier"] = df["Calendrier"].astype(str)
 df["Filtrage - Contributeurs - Catégories"] = df["Filtrage - Contributeurs - Catégories"].fillna("")
 df["stakeholder_tokens"] = df["Filtrage - Contributeurs - Catégories"].apply(lambda x: [v.strip() for v in str(x).split(",") if v.strip()])
 df["has_image"] = df["ID"].apply(lambda x: os.path.exists(f"assets/{x}.png"))
+
+# Normalize status columns
+status_cols = ["Statut N.-B.", "Statut N.-É", "Statut Î.-P.-É.", "Statut T.-N.-L.", "Régional"]
+for col in status_cols:
+    df[col] = df[col].fillna("-").astype(str).str.strip()
+
+# Rename status columns to safe field names (dots break AG Grid field parser)
+df = df.rename(columns={
+    "Statut N.-B.":    "statut_nb",
+    "Statut N.-É":     "statut_ne",
+    "Statut Î.-P.-É.": "statut_ipe",
+    "Statut T.-N.-L.": "statut_tnl",
+})
+
 df_all = df.copy()
 
 # =========================================================
@@ -24,7 +38,7 @@ df_all = df.copy()
 # =========================================================
 def apply_filters(df, categories, subcategories, stakeholders):
     filtered = df.copy()
-    if categories:   filtered = filtered[filtered["Catégorie"].isin(categories)]
+    if categories:    filtered = filtered[filtered["Catégorie"].isin(categories)]
     if subcategories: filtered = filtered[filtered["Sous-catégorie"].isin(subcategories)]
     if stakeholders:  filtered = filtered[filtered["stakeholder_tokens"].apply(lambda x: any(v in x for v in stakeholders))]
     return filtered
@@ -40,12 +54,21 @@ server = app.server
 # =========================================================
 status_style = {
     "styleConditions": [
-        {"condition": "params.value === '-'",          "style": {"backgroundColor": "#f3f4f6", "textAlign": "center"}},
-        {"condition": "params.value === 'En attente'", "style": {"backgroundColor": "#fed7aa", "textAlign": "center", "fontWeight": "600"}},
-        {"condition": "params.value === 'En cours'",   "style": {"backgroundColor": "#fef3c7", "textAlign": "center", "fontWeight": "600"}},
-        {"condition": "['Terminé','En action','Terminé / En action'].includes(params.value)",
+        {"condition": "params.value == '-'",
+         "style": {"backgroundColor": "#f3f4f6", "textAlign": "center"}},
+        {"condition": "params.value == 'En attente'",
+         "style": {"backgroundColor": "#fed7aa", "textAlign": "center", "fontWeight": "600"}},
+        {"condition": "params.value == 'En cours'",
+         "style": {"backgroundColor": "#fef3c7", "textAlign": "center", "fontWeight": "600"}},
+        {"condition": "params.value == 'Terminé' || params.value == 'En action' || params.value == 'Terminé / En action'",
          "style": {"backgroundColor": "#bbf7d0", "textAlign": "center", "fontWeight": "600"}},
     ]
+}
+
+status_col_def = {
+    "cellStyle": status_style,
+    "valueFormatter": {"function": "String(params.value)"},
+    "width": 90,
 }
 
 # =========================================================
@@ -58,8 +81,8 @@ app.layout = html.Div(
             className="sidebar",
             children=[
                 html.H3("Filtres"),
-                dcc.Dropdown(id="category-filter",    multi=True, placeholder="Catégorie",                    style={"marginBottom": "12px"}),
-                dcc.Dropdown(id="subcategory-filter", multi=True, placeholder="Sous-catégorie",               style={"marginBottom": "12px"}),
+                dcc.Dropdown(id="category-filter",    multi=True, placeholder="Catégorie",                        style={"marginBottom": "12px"}),
+                dcc.Dropdown(id="subcategory-filter", multi=True, placeholder="Sous-catégorie",                   style={"marginBottom": "12px"}),
                 dcc.Dropdown(id="stakeholder-filter", multi=True, placeholder="Groupe propriétaire/contributeur", style={"marginBottom": "16px"}),
                 html.Button("Effacer les filtres", id="clear-filters", n_clicks=0,
                             style={"backgroundColor": "#dc2626", "color": "white", "border": "none",
@@ -69,7 +92,7 @@ app.layout = html.Div(
         html.Div(
             className="content",
             children=[
-                html.H1("Feuille de route pour l'innovation en matière de logement dans l'Atlantique"),
+                html.H1("Feuille de route innovante pour la construction de logements dans le Canada atlantique"),
                 dcc.Tabs(id="tabs", value="tracking", children=[
                     dcc.Tab(label="Vue du tableau de bord", value="dashboard"),
                     dcc.Tab(label="Vue des initiatives",    value="initiatives"),
@@ -145,9 +168,9 @@ def render_tab(tab, categories, subcategories, stakeholders):
         return dag.AgGrid(
             className="ag-theme-alpine",
             columnDefs=[
-                {"headerName": "Initiative",     "field": "Initiative",    "autoHeight": True, "minWidth": 300, "flex": 1},
-                {"headerName": "Catégorie",      "field": "Catégorie",     "autoHeight": True, "minWidth": 160},
-                {"headerName": "Calendrier",     "field": "Calendrier",    "width": 130},
+                {"headerName": "Initiative", "field": "Initiative", "autoHeight": True, "minWidth": 300, "flex": 1},
+                {"headerName": "Catégorie",  "field": "Catégorie",  "autoHeight": True, "minWidth": 160},
+                {"headerName": "Calendrier", "field": "Calendrier", "width": 130},
             ],
             rowData=filtered_all.to_dict("records"),
             defaultColDef={
@@ -165,21 +188,20 @@ def render_tab(tab, categories, subcategories, stakeholders):
         return dag.AgGrid(
             className="ag-theme-alpine",
             columnDefs=[
-                {"headerName": "Initiative",               "field": "Initiative",                "autoHeight": True, "minWidth": 230, "flex": 1},
-                {"headerName": "Catégorie",                "field": "Catégorie",                 "width": 120},
-                {"headerName": "N.-B.",                    "field": "Statut N.-B.",              "width": 90,  "cellStyle": status_style},
-                {"headerName": "N.-É.",                    "field": "Statut N.-É",               "width": 90,  "cellStyle": status_style},
-                {"headerName": "Î.-P.-É.",                 "field": "Statut Î.-P.-É.",           "width": 90,  "cellStyle": status_style},
-                {"headerName": "T.-N.-L.",                 "field": "Statut T.-N.-L.",           "width": 90,  "cellStyle": status_style},
-                {"headerName": "Régional",                 "field": "Régional",                  "width": 100, "cellStyle": status_style},
-                {"headerName": "Notes sur les indicateurs", "field": "Notes sur les indicateurs", "autoHeight": True, "minWidth": 140, "flex": 1},
+                {"headerName": "Initiative",                "field": "Initiative",                    "autoHeight": True, "minWidth": 230, "flex": 1},
+                {"headerName": "Catégorie",                 "field": "Catégorie",                     "width": 120},
+                {"headerName": "N.-B.",                     "field": "statut_nb",                     **status_col_def},
+                {"headerName": "N.-É.",                     "field": "statut_ne",                     **status_col_def},
+                {"headerName": "Î.-P.-É.",                  "field": "statut_ipe",                    **status_col_def},
+                {"headerName": "T.-N.-L.",                  "field": "statut_tnl",                    **status_col_def},
+                {"headerName": "Régional",                  "field": "Régional",                      **status_col_def, "width": 100},
+                {"headerName": "Notes sur les indicateurs", "field": "Remarques sur les indicateurs", "autoHeight": True, "minWidth": 140, "flex": 1},
             ],
             rowData=filtered_all.to_dict("records"),
             defaultColDef={
                 "resizable": True,
                 "wrapText": True,
                 "autoHeight": True,
-                "cellStyle": {"whiteSpace": "normal", "lineHeight": "1.4"}
             },
             dashGridOptions={"rowHeight": 72, "domLayout": "normal"},
             style={"height": "520px"},
